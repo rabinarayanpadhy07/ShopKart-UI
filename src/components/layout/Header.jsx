@@ -8,6 +8,7 @@ import Logo from '@/components/layout/Logo';
 import { ProfileDropdown } from '@/components/layout/ProfileDropdown';
 import { useToast } from '@/components/ui/Toast';
 import { IMAGE_FALLBACK } from '@/lib/placeholder';
+import { formatPrice, FREE_DELIVERY_THRESHOLD } from '@/lib/format';
 import { getProductImage } from '@/lib/productImages';
 
 export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSearch = "" }) {
@@ -18,31 +19,43 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [suggestLoading, setSuggestLoading] = useState(false);
   const [suggestQuery, setSuggestQuery] = useState('');
-  const boxRef = useRef(null);
+  const desktopBoxRef = useRef(null);
+  const mobileBoxRef = useRef(null);
   const debounceRef = useRef(null);
   const abortControllerRef = useRef(null);
-  const lastSearchTermRef = useRef("");
+  const bumpTimerRef = useRef(null);
+  const lastSearchTermRef = useRef(initialSearch);
   const [pincode, setPincode] = useState("423651");
   const [cartBump, setCartBump] = useState(false);
   const toast = useToast();
+
+  // Keep search input synchronized with URL/route prop changes
+  useEffect(() => {
+    setQuery(initialSearch);
+    lastSearchTermRef.current = initialSearch;
+  }, [initialSearch]);
 
   // Bump the cart icon whenever an item is successfully added to cart, anywhere on the page
   useEffect(() => {
     const onBump = () => {
       setCartBump(true);
-      window.setTimeout(() => setCartBump(false), 500);
+      if (bumpTimerRef.current) window.clearTimeout(bumpTimerRef.current);
+      bumpTimerRef.current = window.setTimeout(() => setCartBump(false), 500);
     };
     window.addEventListener('cart:bump', onBump);
-    return () => window.removeEventListener('cart:bump', onBump);
+    return () => {
+      window.removeEventListener('cart:bump', onBump);
+      if (bumpTimerRef.current) window.clearTimeout(bumpTimerRef.current);
+    };
   }, []);
 
   // Authentication-aware address loading: only fetch for authenticated users
   useEffect(() => {
-    let isMounted = true;
+    const controller = new AbortController();
     if (username && username !== 'Guest') {
-      getAddresses()
+      getAddresses({ signal: controller.signal })
         .then(data => {
-          if (!isMounted) return;
+          if (controller.signal.aborted) return;
           if (Array.isArray(data) && data.length > 0) {
             const defaultAddress = data.find(addr => addr.isDefault || addr.default) || data[0];
             if (defaultAddress && defaultAddress.zipCode) {
@@ -51,18 +64,22 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
           }
         })
         .catch(err => {
-          if (isMounted) console.error("Error fetching user address:", err);
+          if (err.name !== 'AbortError' && !controller.signal.aborted) {
+            console.error("Error fetching user address:", err);
+          }
         });
     } else {
       setPincode("423651");
     }
-    return () => { isMounted = false; };
+    return () => controller.abort();
   }, [username]);
 
-  // Close suggestions when clicking outside
+  // Close suggestions when clicking outside either desktop or mobile search box
   useEffect(() => {
     const onClickOutside = (e) => {
-      if (boxRef.current && !boxRef.current.contains(e.target)) {
+      const inDesktop = desktopBoxRef.current?.contains(e.target);
+      const inMobile = mobileBoxRef.current?.contains(e.target);
+      if (!inDesktop && !inMobile) {
         setShowSuggestions(false);
       }
     };
@@ -103,7 +120,7 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
       abortControllerRef.current = controller;
       try {
         const data = await getProductSuggestions(trimmed, { signal: controller.signal });
-        setSuggestions(data.suggestions || []);
+        setSuggestions(data?.suggestions || []);
         setSuggestQuery(trimmed);
         setSuggestLoading(false);
       } catch (err) {
@@ -185,9 +202,12 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
                 <img
                   src={getProductImage(item)}
                   alt=""
+                  width="40"
+                  height="40"
                   className="h-10 w-10 rounded-lg object-contain bg-muted-bg shrink-0 border border-border p-0.5"
                   loading="lazy"
-                  onError={(e) => { e.target.src = IMAGE_FALLBACK; }}
+                  decoding="async"
+                  onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK; }}
                 />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-ink truncate">{item.name}</p>
@@ -196,7 +216,7 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
                   </p>
                 </div>
                 {item.price != null && (
-                  <span className="text-sm font-bold text-ink shrink-0">₹{Number(item.price).toFixed(0)}</span>
+                  <span className="text-sm font-bold text-ink shrink-0">{formatPrice(item.price)}</span>
                 )}
               </button>
             </li>
@@ -211,7 +231,7 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
       <div className="hidden sm:block bg-ink text-white/80 text-xs">
         <div className="max-w-7xl mx-auto px-4 md:px-6 py-1.5 flex items-center justify-between">
           <span className="flex items-center gap-1.5 font-medium">
-            <span className="text-amber-400 font-bold">⚡ Special Offer:</span> Free Express Delivery on orders above ₹499 • 100% Genuine Guaranteed
+            <span className="text-amber-400 font-bold">⚡ Special Offer:</span> Free Express Delivery on orders above {formatPrice(FREE_DELIVERY_THRESHOLD)} • 100% Genuine Guaranteed
           </span>
           <div className="flex items-center gap-4">
             <span className="flex items-center gap-1.5">
@@ -226,10 +246,11 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
         <div className="flex items-center gap-4 md:gap-6">
           <Logo />
 
-          <form onSubmit={handleSearchSubmit} className="hidden sm:flex flex-1 max-w-2xl" ref={boxRef}>
+          <form onSubmit={handleSearchSubmit} className="hidden sm:flex flex-1 max-w-2xl" ref={desktopBoxRef}>
             <div className="relative flex w-full rounded-xl border border-border focus-within:border-brand focus-within:ring-2 focus-within:ring-brand/15 transition-all">
               <input
                 type="text"
+                aria-label="Search for products, brands and more"
                 placeholder="Search for products, brands and more…"
                 value={query}
                 onChange={(e) => {
@@ -253,9 +274,11 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
 
           <div className="flex items-center gap-1 sm:gap-2 ml-auto">
             <button
+              type="button"
               onClick={() => setShowMobileSearch(!showMobileSearch)}
               className="sm:hidden p-2.5 rounded-xl text-ink-muted hover:text-brand hover:bg-brand-light transition-colors cursor-pointer"
               aria-label="Search"
+              aria-expanded={showMobileSearch}
             >
               <Search className="h-5 w-5" strokeWidth={2} />
             </button>
@@ -273,7 +296,9 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
             )}
 
             <button
+              type="button"
               onClick={handleCartClick}
+              aria-label={cartCount > 0 ? `Cart, ${cartCount} item${cartCount === 1 ? '' : 's'}` : 'Cart'}
               className="flex flex-col items-center gap-0.5 px-2.5 py-1.5 rounded-xl hover:bg-brand-light transition-colors cursor-pointer relative min-w-[52px]"
             >
               <motion.div
@@ -303,10 +328,11 @@ export function Header({ cartCount = 0, username = 'Guest', onSearch, initialSea
         </div>
 
         {showMobileSearch && (
-          <form onSubmit={handleSearchSubmit} className="mt-3 sm:hidden animate-fade-up relative" ref={boxRef}>
+          <form onSubmit={handleSearchSubmit} className="mt-3 sm:hidden animate-fade-up relative" ref={mobileBoxRef}>
             <div className="flex rounded-xl overflow-hidden border border-border">
               <input
                 type="text"
+                aria-label="Search products"
                 placeholder="Search products…"
                 value={query}
                 onChange={(e) => {

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -49,6 +49,7 @@ function ReviewSection({ productId, isAuth, onReviewAdded }) {
   const toast = useToast();
   const [reviews, setReviews] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [rating, setRating] = useState(5);
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -56,9 +57,14 @@ function ReviewSection({ productId, isAuth, onReviewAdded }) {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
+    setLoadError(null);
     getProductReviews(productId, { signal: controller.signal })
       .then((data) => setReviews(Array.isArray(data) ? data : []))
-      .catch(() => {})
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setLoadError(err.message || 'Could not load reviews.');
+        }
+      })
       .finally(() => !controller.signal.aborted && setLoading(false));
     return () => controller.abort();
   }, [productId]);
@@ -71,7 +77,7 @@ function ReviewSection({ productId, isAuth, onReviewAdded }) {
       setReviews((r) => [saved, ...r]);
       setComment('');
       toast.success('Thanks for your review!');
-      onReviewAdded?.();
+      onReviewAdded?.(rating);
     } catch (err) {
       toast.error(err.message || 'Could not submit review');
     } finally {
@@ -111,6 +117,8 @@ function ReviewSection({ productId, isAuth, onReviewAdded }) {
 
       {loading ? (
         <p className="mt-4 text-sm text-ink-muted">Loading reviews…</p>
+      ) : loadError ? (
+        <p role="alert" className="mt-4 text-sm text-danger">{loadError}</p>
       ) : reviews.length === 0 ? (
         <p className="mt-4 text-sm text-ink-muted">No reviews yet. Bought this product? Be the first to review it.</p>
       ) : (
@@ -147,7 +155,8 @@ export default function ProductPage() {
   const [activeImage, setActiveImage] = useState(0);
   const [quantity, setQuantity] = useState(1);
   const [adding, setAdding] = useState(false);
-  const [reloadKey, setReloadKey] = useState(0);
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const isAuth = Boolean(username && username !== 'Guest');
   const { cartCount } = useCartCount({ enabled: isAuth, username });
@@ -167,12 +176,23 @@ export default function ProductPage() {
       .catch((err) => {
         if (controller.signal.aborted) return;
         if (err.status === 404) setNotFound(true);
-        else toast.error(err.message || 'Failed to load product');
+        else toastRef.current.error(err.message || 'Failed to load product');
         setLoading(false);
       });
     window.scrollTo({ top: 0 });
     return () => controller.abort();
-  }, [productId, reloadKey, toast]);
+  }, [productId]);
+
+  const handleReviewAdded = useCallback((newRating) => {
+    setProduct((prev) => {
+      if (!prev) return prev;
+      const oldCount = Number(prev.totalReviews || 0);
+      const oldAvg = Number(prev.averageRating || 0);
+      const nextCount = oldCount + 1;
+      const nextAvg = (oldAvg * oldCount + Number(newRating || 0)) / nextCount;
+      return { ...prev, totalReviews: nextCount, averageRating: nextAvg };
+    });
+  }, []);
 
   const requireAuth = (message) => {
     if (isAuth) return true;
@@ -210,6 +230,7 @@ export default function ProductPage() {
     if (!requireAuth('Please sign in to add items to cart')) return false;
     try {
       await addToCart(id);
+      window.dispatchEvent(new CustomEvent('cart:bump'));
       toast.success('Added to cart.');
       return true;
     } catch (e) {
@@ -263,7 +284,7 @@ export default function ProductPage() {
                     transition={{ duration: 0.2 }}
                     className="h-full w-full object-contain p-8 mix-blend-multiply"
                     fetchPriority="high"
-                    onError={(e) => { e.currentTarget.src = IMAGE_FALLBACK; }}
+                    onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK; }}
                   />
                 </AnimatePresence>
                 <StockBadge stock={product.stock} className="absolute left-4 top-4" />
@@ -377,7 +398,7 @@ export default function ProductPage() {
             </div>
           </div>
 
-          <ReviewSection productId={productId} isAuth={isAuth} onReviewAdded={() => setReloadKey((k) => k + 1)} />
+          <ReviewSection productId={productId} isAuth={isAuth} onReviewAdded={handleReviewAdded} />
 
           {product.related?.length > 0 && (
             <section aria-labelledby="related-heading">

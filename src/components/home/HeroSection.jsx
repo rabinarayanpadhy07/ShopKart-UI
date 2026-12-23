@@ -62,25 +62,36 @@ export function HeroSection({ onSelectCategory }) {
     return () => clearInterval(t);
   }, [paused, reduceMotion]);
 
+  // Preload upcoming slide image so transitions do not flash blank
+  useEffect(() => {
+    const next = SLIDES[(active + 1) % SLIDES.length];
+    if (next && typeof Image !== 'undefined') {
+      const preload = new Image();
+      preload.src = next.image;
+    }
+  }, [active]);
+
   return (
     <section className="grid gap-3 md:gap-4 lg:grid-cols-3" aria-label="Featured collections">
       <div
         className="relative isolate overflow-hidden rounded-3xl bg-ink text-white lg:col-span-2"
         onMouseEnter={() => setPaused(true)}
         onMouseLeave={() => setPaused(false)}
+        onFocus={() => setPaused(true)}
+        onBlur={() => setPaused(false)}
       >
         <div
           className={cn('absolute -right-16 -top-16 -z-10 h-80 w-80 rounded-full blur-3xl transition-colors duration-700', slide.glow)}
           aria-hidden="true"
         />
         <div className="grid min-h-[300px] items-center gap-2 p-6 sm:grid-cols-[1.1fr_1fr] sm:p-8 md:min-h-[360px] md:p-10">
-          <AnimatePresence mode="wait">
+          <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={active}
-              initial={{ opacity: 0, y: 12 }}
+              initial={reduceMotion ? false : { opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.35, ease: 'easeOut' }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: reduceMotion ? 0 : 0.35, ease: 'easeOut' }}
               className="relative z-10 space-y-4"
             >
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-brand-muted">{slide.eyebrow}</p>
@@ -100,15 +111,15 @@ export function HeroSection({ onSelectCategory }) {
           </AnimatePresence>
 
           <div className="relative hidden h-full items-center justify-center sm:flex">
-            <AnimatePresence mode="wait">
+            <AnimatePresence mode="wait" initial={false}>
               <motion.img
                 key={slide.image}
                 src={slide.image}
                 alt=""
-                initial={{ opacity: 0, scale: 0.94 }}
+                initial={reduceMotion ? false : { opacity: 0, scale: 0.94 }}
                 animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.97 }}
-                transition={{ duration: 0.4, ease: 'easeOut' }}
+                exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97 }}
+                transition={{ duration: reduceMotion ? 0 : 0.4, ease: 'easeOut' }}
                 className="max-h-64 w-full object-contain drop-shadow-[0_24px_40px_rgba(0,0,0,0.45)] md:max-h-72"
                 fetchPriority={active === 0 ? 'high' : 'auto'}
                 decoding="async"
@@ -158,6 +169,8 @@ export function HeroSection({ onSelectCategory }) {
             <img
               src={tile.image}
               alt=""
+              width="200"
+              height="200"
               loading="lazy"
               decoding="async"
               className="absolute -bottom-2 right-2 h-[85%] max-w-[50%] object-contain mix-blend-multiply transition-transform duration-500 group-hover:scale-105 group-hover:-rotate-2"

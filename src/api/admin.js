@@ -16,11 +16,11 @@ export async function getAdminOrders(options = {}) {
 }
 
 export function getOrderHistory(orderId, options = {}) {
-  return request(`/admin/orders/${orderId}/history`, options);
+  return request(`/admin/orders/${encodeURIComponent(orderId)}/history`, options);
 }
 
 export async function updateOrderStatus(orderId, status, comments) {
-  const res = await request(`/admin/orders/${orderId}/status`, {
+  const res = await request(`/admin/orders/${encodeURIComponent(orderId)}/status`, {
     method: 'PUT',
     body: { status, comments },
   });
@@ -90,25 +90,31 @@ export async function addAdminProduct(productData) {
   });
   apiCache.invalidate('categories');
   apiCache.invalidate('products');
+  apiCache.invalidate('suggestions');
+  apiCache.invalidate('admin:analytics');
   return res;
 }
 
 export async function modifyAdminProduct(productId, productData) {
-  const res = await request(`/admin/products/modify/${productId}`, {
+  const res = await request(`/admin/products/modify/${encodeURIComponent(productId)}`, {
     method: 'PUT',
     body: productData,
   });
   apiCache.invalidate('categories');
   apiCache.invalidate('products');
+  apiCache.invalidate('suggestions');
+  apiCache.invalidate('admin:analytics');
   return res;
 }
 
 export async function deleteAdminProduct(productId) {
-  const res = await request(`/admin/products/delete/${productId}`, {
+  const res = await request(`/admin/products/delete/${encodeURIComponent(productId)}`, {
     method: 'DELETE',
   });
   apiCache.invalidate('categories');
   apiCache.invalidate('products');
+  apiCache.invalidate('suggestions');
+  apiCache.invalidate('admin:analytics');
   return res;
 }
 

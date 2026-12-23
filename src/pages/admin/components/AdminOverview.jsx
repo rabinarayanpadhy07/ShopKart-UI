@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useMemo } from "react";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { formatStatus } from "@/lib/format";
@@ -24,18 +24,20 @@ export function AdminOverview({
   onOpenAddProduct,
   onInspectOrder,
 }) {
-  const lowStockProducts = productsList.filter((p) => p.stock <= 10);
-  const recentOrders = [...orders]
+  const lowStockProducts = useMemo(() => productsList.filter((p) => p.stock <= 10), [productsList]);
+  const recentOrders = useMemo(() => [...orders]
     .sort((a, b) => {
       const aTime = Date.parse(a.createdAt || "") || 0;
       const bTime = Date.parse(b.createdAt || "") || 0;
       return bTime - aTime;
     })
-    .slice(0, 5);
+    .slice(0, 5), [orders]);
 
-  const pendingOrdersCount = orders.filter((o) =>
+  const pendingOrdersCount = useMemo(() => orders.filter((o) =>
     ["PENDING", "SUCCESS", "CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY"].includes(o.status)
-  ).length;
+  ).length, [orders]);
+
+  const adminCount = useMemo(() => usersList.filter((u) => u.role === "ADMIN").length, [usersList]);
 
   return (
     <div className="space-y-6 animate-fade-up">
@@ -60,7 +62,7 @@ export function AdminOverview({
           </div>
         </Card>
 
-        <Card className="hover:shadow-md transition-shadow border-slate-155 bg-white p-5 flex items-center justify-between text-left">
+        <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white p-5 flex items-center justify-between text-left">
           <div className="space-y-1">
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Orders</p>
             <p className="text-2xl font-black text-slate-900">{orders.length}</p>
@@ -73,7 +75,7 @@ export function AdminOverview({
           </div>
         </Card>
 
-        <Card className="hover:shadow-md transition-shadow border-slate-155 bg-white p-5 flex items-center justify-between text-left">
+        <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white p-5 flex items-center justify-between text-left">
           <div className="space-y-1">
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Products</p>
             <p className="text-2xl font-black text-slate-900">{productsList.length}</p>
@@ -86,12 +88,12 @@ export function AdminOverview({
           </div>
         </Card>
 
-        <Card className="hover:shadow-md transition-shadow border-slate-155 bg-white p-5 flex items-center justify-between text-left">
+        <Card className="hover:shadow-md transition-shadow border-slate-200 bg-white p-5 flex items-center justify-between text-left">
           <div className="space-y-1">
             <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Customers</p>
             <p className="text-2xl font-black text-slate-900">{usersList.length}</p>
             <span className="text-[10px] text-indigo-600 font-semibold">
-              {usersList.filter((u) => u.role === "ADMIN").length} Administrator roles
+              {adminCount} Administrator roles
             </span>
           </div>
           <div className="w-12 h-12 bg-indigo-50 text-indigo-600 rounded-2xl flex items-center justify-center">

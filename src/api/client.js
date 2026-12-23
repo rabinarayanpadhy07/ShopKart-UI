@@ -1,22 +1,44 @@
 const JSON_HEADERS = { 'Content-Type': 'application/json' };
+const DEFAULT_TIMEOUT_MS = 15000;
 
-export const BASE_URL = import.meta.env.VITE_API_URL || '';
+export const BASE_URL = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
 
 export async function request(path, options = {}) {
-  const { body, headers, parse = 'json', signal, ...rest } = options;
+  const {
+    body,
+    headers,
+    parse = 'json',
+    signal,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    credentials = 'include',
+    ...rest
+  } = options;
 
   const url = path.startsWith('http') ? path : `${BASE_URL}${path}`;
 
-  const response = await fetch(url, {
-    credentials: 'include',
-    signal,
-    headers: {
-      ...(body !== undefined && !(body instanceof FormData) ? JSON_HEADERS : {}),
-      ...headers,
-    },
-    body: body !== undefined ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
-    ...rest,
-  });
+  let effectiveSignal = signal;
+  let timeoutId;
+  if (timeoutMs > 0 && !signal && typeof AbortController !== 'undefined') {
+    const controller = new AbortController();
+    effectiveSignal = controller.signal;
+    timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  }
+
+  let response;
+  try {
+    response = await fetch(url, {
+      ...rest,
+      credentials,
+      signal: effectiveSignal,
+      headers: {
+        ...(body !== undefined && !(body instanceof FormData) ? JSON_HEADERS : {}),
+        ...headers,
+      },
+      body: body !== undefined ? (body instanceof FormData ? body : JSON.stringify(body)) : undefined,
+    });
+  } finally {
+    if (timeoutId !== undefined) clearTimeout(timeoutId);
+  }
 
   if (parse === 'none') return response;
 

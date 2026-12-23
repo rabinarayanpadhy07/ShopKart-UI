@@ -6,7 +6,7 @@ import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { Card, CardHeader, CardTitle, CardDescription, CardContent, CardFooter } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
-import { login } from "@/api/auth";
+import { login, logout } from "@/api/auth";
 
 export default function AdminLoginPage() {
   const [username, setUsername] = useState("");
@@ -33,6 +33,7 @@ export default function AdminLoginPage() {
       if (data.role === "ADMIN") {
         navigate("/admindashboard");
       } else {
+        await logout().catch(() => {});
         setStatus("idle");
         setError("Access denied. Admin role required.");
       }
@@ -48,10 +49,11 @@ export default function AdminLoginPage() {
     setStatus("loading");
   }, [busy]);
 
-  const handleGoogleSuccess = useCallback((data) => {
+  const handleGoogleSuccess = useCallback(async (data) => {
     if (data.role === "ADMIN") {
       navigate("/admindashboard");
     } else {
+      await logout().catch(() => {});
       setStatus("idle");
       setError("Access denied. Admin role required.");
     }
@@ -80,7 +82,7 @@ export default function AdminLoginPage() {
 
           <CardContent className="relative">
             {error && (
-              <div className="bg-red-50 text-danger text-sm p-3 rounded-xl border border-red-100 mb-4 flex items-center gap-2">
+              <div role="alert" className="bg-red-50 text-danger text-sm p-3 rounded-xl border border-red-100 mb-4 flex items-center gap-2">
                 <AlertCircle className="h-4 w-4 shrink-0" strokeWidth={2} />
                 {error}
               </div>

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -11,9 +11,20 @@ export function AdminFinance({
   const [financialReportType, setFinancialReportType] = useState("daily");
   const [customReportData, setCustomReportData] = useState(null);
   const [financialLoading, setFinancialLoading] = useState(false);
+  const reportAbortRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (reportAbortRef.current) reportAbortRef.current.abort();
+    };
+  }, []);
 
   const fetchCustomFinancialReport = async (e) => {
     e.preventDefault();
+    if (reportAbortRef.current) reportAbortRef.current.abort();
+    const controller = new AbortController();
+    reportAbortRef.current = controller;
+
     setFinancialLoading(true);
     setCustomReportData(null);
     const formData = new FormData(e.target);
@@ -22,23 +33,30 @@ export function AdminFinance({
       let data = null;
       if (financialReportType === "daily") {
         const dateVal = formData.get("date");
-        data = await getDailyAnalytics(dateVal);
+        data = await getDailyAnalytics(dateVal, { signal: controller.signal });
       } else if (financialReportType === "monthly") {
         const monthYear = formData.get("monthYear");
         if (monthYear) {
           const [year, month] = monthYear.split("-");
-          data = await getMonthlyAnalytics(parseInt(month, 10), parseInt(year, 10));
+          data = await getMonthlyAnalytics(parseInt(month, 10), parseInt(year, 10), { signal: controller.signal });
         }
       } else if (financialReportType === "yearly") {
         const year = formData.get("year");
-        data = await getYearlyAnalytics(parseInt(year, 10));
+        data = await getYearlyAnalytics(parseInt(year, 10), { signal: controller.signal });
       }
 
-      setCustomReportData(data);
+      if (!controller.signal.aborted) {
+        setCustomReportData(data);
+      }
     } catch (err) {
-      setCustomReportData({ error: err.message || "Failed to load audit report" });
+      if (err.name !== "AbortError" && !controller.signal.aborted) {
+        setCustomReportData({ error: err.message || "Failed to load audit report" });
+      }
     } finally {
-      setFinancialLoading(false);
+      if (reportAbortRef.current === controller) {
+        setFinancialLoading(false);
+        reportAbortRef.current = null;
+      }
     }
   };
 
@@ -63,7 +81,7 @@ export function AdminFinance({
 
         {/* Category Sales Breakdown */}
         <Card className="bg-white border border-slate-200 rounded-2xl p-5 shadow-xs md:col-span-2 text-left">
-          <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Revenue by category</h3>
+          <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-3">Units sold by category</h3>
           {overallLoading ? (
             <p className="text-xs text-slate-400 italic">Calculating…</p>
           ) : overallStats?.categorySales && Object.keys(overallStats.categorySales).length > 0 ? (
@@ -71,7 +89,7 @@ export function AdminFinance({
               {Object.entries(overallStats.categorySales).map(([cat, val]) => (
                 <div key={cat} className="bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs flex items-center gap-2">
                   <span className="font-semibold text-slate-500">{cat}:</span>
-                  <span className="font-black text-slate-800">{val} checkouts</span>
+                  <span className="font-black text-slate-800">{val} units</span>
                 </div>
               ))}
             </div>
@@ -99,13 +117,18 @@ export function AdminFinance({
                     key={type}
                     type="button"
                     onClick={() => {
+                      if (reportAbortRef.current) {
+                        reportAbortRef.current.abort();
+                        reportAbortRef.current = null;
+                      }
+                      setFinancialLoading(false);
                       setFinancialReportType(type);
                       setCustomReportData(null);
                     }}
                     className={`flex-grow h-9 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
                       financialReportType === type
                         ? "bg-slate-900 border-slate-900 text-white"
-                        : "bg-white border-slate-250 text-slate-600 hover:bg-slate-50"
+                        : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"
                     }`}
                   >
                     {type.charAt(0).toUpperCase() + type.slice(1)}
@@ -134,6 +157,7 @@ export function AdminFinance({
                 <select
                   id="year"
                   name="year"
+                  defaultValue={new Date().getFullYear()}
                   required
                   className="flex h-10 w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-brand/30"
                 >
@@ -165,7 +189,7 @@ export function AdminFinance({
             ) : !customReportData ? (
               <div className="text-center text-slate-400 text-xs italic">Choose a period and run the report.</div>
             ) : customReportData.error ? (
-              <div className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-150 text-center font-medium">
+              <div className="bg-red-50 text-red-700 text-xs p-3 rounded-xl border border-red-200 text-center font-medium">
                 {customReportData.error}
               </div>
             ) : (

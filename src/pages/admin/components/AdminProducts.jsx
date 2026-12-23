@@ -136,7 +136,11 @@ export function AdminProducts({
       await deleteAdminProduct(deleteTarget.product_id);
       toast.success("Product deleted successfully.");
       setDeleteTarget(null);
-      fetchProductsPage();
+      if (products.length === 1 && page > 0) {
+        setPage((p) => p - 1);
+      } else {
+        fetchProductsPage();
+      }
       if (onProductMutated) onProductMutated();
     } catch (err) {
       toast.error(err.message || "Failed to delete product");
@@ -168,9 +172,9 @@ export function AdminProducts({
       productId: p.product_id,
       name: p.name,
       description: p.description || "",
-      price: p.price ? p.price.toString() : "",
-      stock: p.stock ? p.stock.toString() : "",
-      categoryId: catObj ? catObj.categoryId : (categoriesList[0]?.categoryId || ""),
+      price: p.price != null ? p.price.toString() : "",
+      stock: p.stock != null ? p.stock.toString() : "",
+      categoryId: catObj ? catObj.categoryId : "",
       imageUrl: firstImage,
       brand: p.brand || "",
     });
@@ -236,7 +240,8 @@ export function AdminProducts({
                             className="h-11 w-11 shrink-0 rounded-xl border border-border bg-muted-bg object-contain p-1"
                             loading="lazy"
                             onError={(e) => {
-                              e.target.src = IMAGE_FALLBACK;
+                              e.currentTarget.onerror = null;
+                              e.currentTarget.src = IMAGE_FALLBACK;
                             }}
                           />
                           <div className="min-w-0">
@@ -428,7 +433,7 @@ export function AdminProducts({
                     src={productForm.imageUrl || IMAGE_FALLBACK}
                     alt=""
                     className="h-16 w-16 shrink-0 rounded-xl border border-border bg-muted-bg object-contain p-1"
-                    onError={(e) => { e.currentTarget.src = IMAGE_FALLBACK; }}
+                    onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK; }}
                   />
                 <Input
                   type="url"

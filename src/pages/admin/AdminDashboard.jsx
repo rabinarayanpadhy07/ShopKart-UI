@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from "react";
-import { useNavigate } from "react-router-dom";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import Logo from "@/components/layout/Logo";
 import {
   LayoutDashboard,
@@ -48,58 +48,71 @@ export default function AdminDashboard() {
   const [overallStats, setOverallStats] = useState(null);
   const [overallLoading, setOverallLoading] = useState(false);
 
-  // Lazy tab loaders: only fetch what is needed when that tab is visited
+  const loadedRef = useRef({
+    orders: false,
+    users: false,
+    categories: false,
+    overall: false,
+  });
+  const ordersInFlightRef = useRef(false);
+
   const fetchOrders = useCallback(async (force = false) => {
-    if (orders.length > 0 && !force) return;
+    if ((loadedRef.current.orders && !force) || ordersInFlightRef.current) return;
+    ordersInFlightRef.current = true;
     setOrdersLoading(true);
     try {
       const data = await getAdminOrders({ skipCache: force });
       setOrders(data || []);
+      loadedRef.current.orders = true;
     } catch (err) {
       console.error("Failed to load admin orders:", err);
     } finally {
+      ordersInFlightRef.current = false;
       setOrdersLoading(false);
     }
-  }, [orders.length]);
+  }, []);
 
   const fetchUsers = useCallback(async (force = false) => {
-    if (usersList.length > 0 && !force) return;
+    if (loadedRef.current.users && !force) return;
     setUsersLoading(true);
     try {
       const data = await getAdminUsers({ skipCache: force });
       setUsersList(data || []);
+      loadedRef.current.users = true;
     } catch (err) {
       console.error("Failed to load users:", err);
     } finally {
       setUsersLoading(false);
     }
-  }, [usersList.length]);
+  }, []);
 
   const fetchCategories = useCallback(async (force = false) => {
-    if (categoriesList.length > 0 && !force) return;
+    if (loadedRef.current.categories && !force) return;
     setCategoriesLoading(true);
     try {
       const data = await getCategories({ skipCache: force });
       setCategoriesList(data || []);
+      loadedRef.current.categories = true;
     } catch (err) {
       console.error("Failed to load categories:", err);
     } finally {
       setCategoriesLoading(false);
     }
-  }, [categoriesList.length]);
+  }, []);
 
   const fetchOverallStats = useCallback(async (force = false) => {
-    if (overallStats && !force) return;
+    if (loadedRef.current.overall && !force) return;
     setOverallLoading(true);
     try {
       const data = await getOverallAnalytics({ skipCache: force });
       setOverallStats(data);
+      loadedRef.current.overall = true;
     } catch (err) {
       console.error("Failed to load overall stats:", err);
     } finally {
       setOverallLoading(false);
     }
-  }, [overallStats]);
+  }, []);
 
   const fetchProductsSummary = useCallback(async () => {
     try {
@@ -110,7 +123,7 @@ export default function AdminDashboard() {
     }
   }, []);
 
-  // On mount: load overview requirements (single pass)
+  // Load dashboard data once on mount (stable callbacks prevent cascading refetches)
   useEffect(() => {
     fetchOverallStats();
     fetchCategories();
@@ -119,7 +132,7 @@ export default function AdminDashboard() {
     fetchProductsSummary();
   }, [fetchOverallStats, fetchCategories, fetchOrders, fetchUsers, fetchProductsSummary]);
 
-  // Tab activation: only fetch if not already populated
+  // Tab activation: only fetch if not yet loaded
   useEffect(() => {
     if (activeTab === "orders") {
       fetchOrders();
@@ -132,8 +145,13 @@ export default function AdminDashboard() {
     }
   }, [activeTab, fetchOrders, fetchUsers, fetchCategories, fetchOverallStats]);
 
+  // Poll orders only while tab is visible
   useEffect(() => {
-    const refreshOrders = () => fetchOrders(true);
+    const refreshOrders = () => {
+      if (document.visibilityState === "visible") {
+        fetchOrders(true);
+      }
+    };
     window.addEventListener("focus", refreshOrders);
     const refreshTimer = window.setInterval(refreshOrders, 30000);
 
@@ -143,17 +161,20 @@ export default function AdminDashboard() {
     };
   }, [fetchOrders]);
 
+  const loggingOutRef = useRef(false);
   const handleLogout = async () => {
+    if (loggingOutRef.current) return;
+    loggingOutRef.current = true;
     try {
       await logout();
-      navigate("/admin");
     } catch (error) {
       console.error("Error during logout:", error);
+    } finally {
       navigate("/admin");
     }
   };
 
-  const navItems = [
+  const navItems = useMemo(() => [
     { id: "actions", label: "Overview", icon: LayoutDashboard, description: "Store performance at a glance" },
     {
       id: "orders",
@@ -168,7 +189,7 @@ export default function AdminDashboard() {
     { id: "categories", label: "Categories", icon: Layers, description: "Organise how products are grouped" },
     { id: "users", label: "Customers", icon: Users, description: "View and manage user accounts" },
     { id: "finance", label: "Financials", icon: IndianRupee, description: "Revenue and sales analytics" },
-  ];
+  ], [orders]);
 
   const activeItem = navItems.find((i) => i.id === activeTab) || navItems[0];
   const showLabels = !isSidebarCollapsed || isMobileSidebarOpen;
@@ -246,14 +267,14 @@ export default function AdminDashboard() {
         </nav>
 
         <div className="border-t border-border p-3">
-          <a
-            href="/"
+          <Link
+            to="/"
             className={`mb-1 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted hover:bg-muted-bg hover:text-ink ${showLabels ? "" : "justify-center"}`}
             title="View store"
           >
             <Store className="h-[18px] w-[18px] shrink-0" />
             {showLabels && "View store"}
-          </a>
+          </Link>
           <button
             onClick={handleLogout}
             className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink-muted hover:bg-red-50 hover:text-danger cursor-pointer ${showLabels ? "" : "justify-center"}`}

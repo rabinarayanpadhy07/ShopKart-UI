@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCartCount } from '@/api/cart';
 import { apiCache } from '@/api/cache';
 
 export function useCartCount(options = {}) {
-  // Support either useCartCount({ enabled, username }) or useCartCount(isEnabled) or useCartCount(username)
   let enabled = false;
   if (typeof options === 'boolean') {
     enabled = options;
@@ -19,6 +18,15 @@ export function useCartCount(options = {}) {
 
   const [cartCount, setCartCount] = useState(0);
   const [loading, setLoading] = useState(false);
+  const reqIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const refresh = useCallback(async (opts = {}) => {
     if (!enabled && !opts.force) {
@@ -26,14 +34,21 @@ export function useCartCount(options = {}) {
       setLoading(false);
       return;
     }
+    const reqId = ++reqIdRef.current;
     setLoading(true);
     try {
       const count = await getCartCount(opts);
-      setCartCount(typeof count === 'number' ? count : 0);
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setCartCount(typeof count === 'number' ? count : 0);
+      }
     } catch {
-      setCartCount(0);
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setCartCount(0);
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current && reqId === reqIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [enabled]);
 
@@ -41,15 +56,15 @@ export function useCartCount(options = {}) {
     if (enabled) {
       refresh();
     } else {
+      reqIdRef.current += 1;
       setCartCount(0);
       setLoading(false);
     }
   }, [enabled, refresh]);
 
   useEffect(() => {
-    // Listen for cart cache invalidation events to auto-refresh cart count
     const unsubscribe = apiCache.subscribe((key) => {
-      if (key === 'cart' || key === '*' || key === 'cart:count') {
+      if (key === 'cart' || key === 'cart:count') {
         if (enabled) {
           refresh({ skipCache: true });
         }

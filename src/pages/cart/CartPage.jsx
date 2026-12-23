@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Trash2, Minus, Plus, ShoppingBag, MapPin, Truck, ArrowLeft, ShieldCheck } from "lucide-react";
@@ -18,16 +18,28 @@ const loadRazorpay = () => {
   return new Promise((resolve, reject) => {
     const existing = document.getElementById("razorpay-checkout-script");
     if (existing) {
-      existing.addEventListener("load", () => resolve(), { once: true });
-      existing.addEventListener("error", () => reject(new Error("Failed to load Razorpay")), { once: true });
-      return;
+      if (existing.dataset.state === "error") {
+        existing.remove();
+      } else {
+        existing.addEventListener("load", () => resolve(), { once: true });
+        existing.addEventListener("error", () => {
+          existing.dataset.state = "error";
+          existing.remove();
+          reject(new Error("Failed to load Razorpay"));
+        }, { once: true });
+        return;
+      }
     }
     const script = document.createElement("script");
     script.id = "razorpay-checkout-script";
     script.src = "https://checkout.razorpay.com/v1/checkout.js";
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Failed to load Razorpay"));
+    script.onerror = () => {
+      script.dataset.state = "error";
+      script.remove();
+      reject(new Error("Failed to load Razorpay"));
+    };
     document.body.appendChild(script);
   });
 };
@@ -39,6 +51,8 @@ const CartPage = () => {
   const [cartItems, setCartItems] = useState([]);
   const [username, setUsername] = useState("");
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
+  const [pendingIds, setPendingIds] = useState(() => new Set());
   const navigate = useNavigate();
 
   // Address states
@@ -46,10 +60,14 @@ const CartPage = () => {
   const [selectedAddressId, setSelectedAddressId] = useState(null);
   const [paying, setPaying] = useState(false);
   const toast = useToast();
+  const mountedRef = useRef(true);
 
-  const fetchCartItems = async () => {
+  const loadCart = async (signal) => {
+    setLoadError(null);
+    setLoading(true);
     try {
-      const data = await getCartItems();
+      const data = await getCartItems({ signal });
+      if (!mountedRef.current || signal?.aborted) return;
       setCartItems(
         data?.cart?.products.map((item) => ({
           ...item,
@@ -59,33 +77,48 @@ const CartPage = () => {
       );
       setUsername(data?.username || "");
     } catch (error) {
+      if (error.name === "AbortError" || signal?.aborted) return;
       console.error("Error fetching cart items:", error);
+      setLoadError(error.message || "Couldn't load your cart. Please try again.");
     } finally {
-      setLoading(false);
-    }
-  };
-
-  const fetchAddresses = async () => {
-    try {
-      const data = await getAddresses();
-      setAddresses(data || []);
-      if (data && data.length > 0) {
-        const defaultAddr = data.find((a) => a.isDefault || a.default) || data[0];
-        setSelectedAddressId(defaultAddr.id || defaultAddr.addressId);
+      if (mountedRef.current && !signal?.aborted) {
+        setLoading(false);
       }
-    } catch (err) {
-      console.error("Error loading addresses", err);
     }
   };
 
   useEffect(() => {
-    fetchCartItems();
-    fetchAddresses();
+    mountedRef.current = true;
+    const controller = new AbortController();
+    loadCart(controller.signal);
+
+    getAddresses({ signal: controller.signal })
+      .then((data) => {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        const list = data || [];
+        setAddresses(list);
+        if (list.length > 0) {
+          const defaultAddr = list.find((a) => a.isDefault || a.default) || list[0];
+          setSelectedAddressId(defaultAddr.id ?? defaultAddr.addressId);
+        }
+      })
+      .catch((err) => {
+        if (err.name !== "AbortError" && !controller.signal.aborted) {
+          console.error("Error loading addresses", err);
+        }
+      });
+
+    return () => {
+      mountedRef.current = false;
+      controller.abort();
+    };
   }, []);
 
   // Remove item from the cart
   const handleRemoveItem = async (productId) => {
+    if (pendingIds.has(productId)) return;
     const removed = cartItems.find((item) => item.product_id === productId);
+    setPendingIds((prev) => new Set(prev).add(productId));
     try {
       await removeCartItem(productId);
       setCartItems((prevItems) => prevItems.filter((item) => item.product_id !== productId));
@@ -93,15 +126,23 @@ const CartPage = () => {
     } catch (error) {
       console.error("Error removing item:", error);
       toast.error(error.message || "Couldn't remove this item. Please try again.");
+    } finally {
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(productId);
+        return next;
+      });
     }
   };
 
-  // Update quantity of an item
+  // Update quantity of an item (locked per item to prevent out-of-order PUT races)
   const handleQuantityChange = async (productId, newQuantity) => {
+    if (pendingIds.has(productId)) return;
     if (newQuantity <= 0) {
       handleRemoveItem(productId);
       return;
     }
+    setPendingIds((prev) => new Set(prev).add(productId));
     try {
       await updateCartItem(productId, newQuantity);
       setCartItems((prevItems) =>
@@ -110,7 +151,7 @@ const CartPage = () => {
             ? {
                 ...item,
                 quantity: newQuantity,
-                total_price: (item.price_per_unit * newQuantity).toFixed(2),
+                total_price: (parseFloat(item.price_per_unit) * newQuantity).toFixed(2),
               }
             : item
         )
@@ -118,6 +159,12 @@ const CartPage = () => {
     } catch (error) {
       console.error("Error updating quantity:", error);
       toast.error(error.message || "Couldn't update the quantity. Please try again.");
+    } finally {
+      setPendingIds((prev) => {
+        const next = new Set(prev);
+        next.delete(productId);
+        return next;
+      });
     }
   };
 
@@ -179,6 +226,7 @@ const CartPage = () => {
           } catch (error) {
             console.error("Error verifying payment:", error);
             toast.error("We couldn't verify your payment. If money was deducted, it will be refunded automatically.");
+            setPaying(false);
           }
         },
         modal: { ondismiss: () => setPaying(false) },
@@ -189,6 +237,10 @@ const CartPage = () => {
       };
 
       const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", (resp) => {
+        toast.error(resp?.error?.description || "Payment failed. Please try again.");
+        setPaying(false);
+      });
       rzp.open();
     } catch (error) {
       toast.error(`Checkout couldn't start: ${error.message}`);
@@ -225,6 +277,14 @@ const CartPage = () => {
               </div>
             </div>
           ))}
+        </div>
+      ) : loadError ? (
+        <div role="alert" className="flex flex-col items-center rounded-3xl border border-red-200 bg-red-50/70 px-6 py-16 text-center">
+          <h2 className="text-lg font-semibold text-danger">Couldn't load your cart</h2>
+          <p className="mt-1 max-w-sm text-sm text-ink-muted">{loadError}</p>
+          <Button onClick={() => loadCart()} className="mt-5">
+            Retry
+          </Button>
         </div>
       ) : cartItems.length === 0 ? (
         <div className="flex flex-col items-center rounded-3xl border border-dashed border-border bg-surface px-6 py-20 text-center">
@@ -267,7 +327,7 @@ const CartPage = () => {
                           alt=""
                           loading="lazy"
                           className="h-full w-full object-contain p-2 mix-blend-multiply transition-transform duration-300 hover:scale-105"
-                          onError={(e) => { e.currentTarget.src = IMAGE_FALLBACK; }}
+                          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK; }}
                         />
                       </Link>
 
@@ -345,10 +405,12 @@ const CartPage = () => {
               ) : (
                 <div className="grid gap-3 sm:grid-cols-2">
                   {addresses.map((addr) => {
-                    const selected = selectedAddressId === addr.id;
+                    const addrId = addr.id ?? addr.addressId;
+                    const isDefault = Boolean(addr.isDefault ?? addr.default);
+                    const selected = selectedAddressId === addrId;
                     return (
                       <label
-                        key={addr.id}
+                        key={addrId}
                         className={`flex cursor-pointer select-none items-start gap-3 rounded-xl border p-3.5 transition-colors ${
                           selected ? "border-brand bg-brand-light/60" : "border-border hover:bg-muted-bg/60"
                         }`}
@@ -357,13 +419,13 @@ const CartPage = () => {
                           type="radio"
                           name="deliveryAddress"
                           checked={selected}
-                          onChange={() => setSelectedAddressId(addr.id)}
+                          onChange={() => setSelectedAddressId(addrId)}
                           className="mt-1 h-4 w-4 accent-brand"
                         />
                         <div className="min-w-0 space-y-0.5 text-sm">
                           <div className="flex items-center gap-2">
                             <span className="font-semibold text-ink">{addr.fullName}</span>
-                            {addr.default && (
+                            {isDefault && (
                               <span className="rounded-full bg-brand-light px-2 py-0.5 text-[10px] font-semibold text-brand">Default</span>
                             )}
                           </div>

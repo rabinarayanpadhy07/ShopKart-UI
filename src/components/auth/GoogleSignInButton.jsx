@@ -16,11 +16,19 @@ function loadGoogleScript() {
 
   const existing = document.getElementById(GSI_SCRIPT_ID);
   if (existing) {
-    googleScriptPromise = new Promise((resolve, reject) => {
-      existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error('Failed to load Google Sign-In')), { once: true });
-    });
-    return googleScriptPromise;
+    if (existing.dataset.state === 'error') {
+      existing.remove();
+    } else {
+      googleScriptPromise = new Promise((resolve, reject) => {
+        existing.addEventListener('load', () => resolve(), { once: true });
+        existing.addEventListener('error', () => {
+          existing.dataset.state = 'error';
+          googleScriptPromise = undefined;
+          reject(new Error('Failed to load Google Sign-In'));
+        }, { once: true });
+      });
+      return googleScriptPromise;
+    }
   }
 
   googleScriptPromise = new Promise((resolve, reject) => {
@@ -30,7 +38,12 @@ function loadGoogleScript() {
     script.async = true;
     script.defer = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load Google Sign-In'));
+    script.onerror = () => {
+      script.dataset.state = 'error';
+      googleScriptPromise = undefined;
+      script.remove();
+      reject(new Error('Failed to load Google Sign-In'));
+    };
     document.head.appendChild(script);
   });
   return googleScriptPromise;
@@ -73,10 +86,12 @@ export function GoogleSignInButton({
         callback: handleCredential,
       });
       buttonRef.current.innerHTML = '';
+      const containerWidth = buttonRef.current.parentElement?.clientWidth || 352;
+      const buttonWidth = Math.max(200, Math.min(352, containerWidth));
       window.google.accounts.id.renderButton(buttonRef.current, {
         theme: 'outline',
         size: 'large',
-        width: 352,
+        width: buttonWidth,
         text,
         shape: 'rectangular',
       });

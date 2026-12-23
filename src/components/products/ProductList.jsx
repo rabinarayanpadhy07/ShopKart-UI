@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { PackageOpen } from 'lucide-react';
 import { ProductCard } from '@/components/products/ProductCard';
 
@@ -25,14 +25,27 @@ export function ProductGridSkeleton({ count = 8 }) {
 
 export const ProductList = React.memo(function ProductList({ products, onAddToCart, onAddToWishlist, emptyHint }) {
   const [justAdded, setJustAdded] = useState(null);
+  const timerRef = useRef(null);
 
-  const handleAddToCart = async (productId) => {
-    const success = await onAddToCart(productId);
-    if (success === false) return;
-    setJustAdded(productId);
-    window.dispatchEvent(new CustomEvent('cart:bump'));
-    window.setTimeout(() => setJustAdded((current) => (current === productId ? null : current)), 1400);
-  };
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const handleAddToCart = useCallback(async (productId) => {
+    if (!onAddToCart) return;
+    try {
+      const success = await onAddToCart(productId);
+      if (success === false) return;
+      setJustAdded(productId);
+      window.dispatchEvent(new CustomEvent('cart:bump'));
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => setJustAdded((current) => (current === productId ? null : current)), 1400);
+    } catch {
+      // Caller handles toast notifications
+    }
+  }, [onAddToCart]);
 
   if (products.length === 0) {
     return (

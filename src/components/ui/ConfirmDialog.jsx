@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useId } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { AlertTriangle } from 'lucide-react';
 import { Button } from './Button';
@@ -29,6 +29,18 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
 }) {
+  const titleId = useId();
+  const descId = useId();
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !loading) onCancel?.();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, loading, onCancel]);
+
   return (
     <AnimatePresence>
       {open && (
@@ -41,6 +53,10 @@ export function ConfirmDialog({
           onMouseDown={(e) => { if (e.target === e.currentTarget && !loading) onCancel?.(); }}
         >
           <motion.div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby={titleId}
+            aria-describedby={description ? descId : undefined}
             variants={panel}
             className="bg-surface rounded-xl max-w-sm w-full p-6 space-y-4 border border-border shadow-2xl"
           >
@@ -49,8 +65,8 @@ export function ConfirmDialog({
                 <AlertTriangle className="h-5 w-5" strokeWidth={2} />
               </div>
               <div className="text-left">
-                <h3 className="text-base font-bold text-ink">{title}</h3>
-                {description && <p className="text-sm text-ink-muted mt-1">{description}</p>}
+                <h3 id={titleId} className="text-base font-bold text-ink">{title}</h3>
+                {description && <p id={descId} className="text-sm text-ink-muted mt-1">{description}</p>}
               </div>
             </div>
             <div className="flex justify-end gap-3 pt-3 border-t border-border">

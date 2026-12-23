@@ -43,6 +43,7 @@ export function StockBadge({ stock, className }) {
  * (book covers, panoramic shots) stay fully visible instead of being cropped.
  */
 function fitFor(img) {
+  if (!img.naturalHeight) return 'cover';
   const ratio = img.naturalWidth / img.naturalHeight;
   return ratio > 0.8 && ratio < 1.25 ? 'cover' : 'contain';
 }
@@ -60,12 +61,13 @@ export const ProductCard = React.memo(function ProductCard({
   const outOfStock = product.stock <= 0;
   const label = product.brand || product.category;
   const [fit, setFit] = useState('cover');
+  const isAboveFold = index < 4;
 
   return (
     <motion.article
-      initial={{ opacity: 0, y: 12 }}
+      initial={isAboveFold ? false : { opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.28, delay: Math.min(index, 8) * 0.035, ease: 'easeOut' }}
+      transition={{ duration: 0.24, delay: isAboveFold ? 0 : Math.min(index, 8) * 0.03, ease: 'easeOut' }}
       className="group relative flex flex-col overflow-hidden rounded-2xl border border-border bg-surface transition-shadow duration-300 hover:shadow-[0_12px_32px_-12px_rgba(15,23,42,0.18)]"
     >
       <Link
@@ -82,13 +84,13 @@ export const ProductCard = React.memo(function ProductCard({
             fit === 'cover' ? 'object-cover' : 'object-contain',
             outOfStock && 'opacity-60'
           )}
-          loading={index < 4 ? 'eager' : 'lazy'}
+          loading={isAboveFold ? 'eager' : 'lazy'}
           decoding="async"
           onLoad={(e) => setFit(fitFor(e.currentTarget))}
-          onError={(e) => { e.currentTarget.src = IMAGE_FALLBACK; }}
+          onError={(e) => { e.currentTarget.onerror = null; e.currentTarget.src = IMAGE_FALLBACK; }}
         />
-        <StockBadge stock={product.stock} className="absolute left-3 top-3" />
       </Link>
+      <StockBadge stock={product.stock} className="pointer-events-none absolute left-3 top-3 z-10" />
 
       {onAddToWishlist && (
         <button
